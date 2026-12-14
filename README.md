@@ -6,7 +6,7 @@ Open-source firmware.
 
 ## Flash Download Tool
 
-[https://github.com/printfChins/Web-Flash-Download-Tool/tree/main](https://printfchins.github.io/BPX-PRO-Web/)
+https://printfchins.github.io/BPX-PRO-Web/bpx/?v=20261211-mobile-product
 
 
 ---
