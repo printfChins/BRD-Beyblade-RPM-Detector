@@ -1,6 +1,7 @@
 /*
  * BPX 韌體入口：電池檢查及開機畫面後才初始化 BLE，再啟動量測。
- * 80 MHz；GPIO3 下降緣到下降緣為一圈，原始 RPM 即時計算並完整保存在 RAM。
+ * READY / 採樣 / OTA 固定 80 MHz，其餘閒置降頻（見 brd_power.cpp）。
+ * GPIO3 下降緣到下降緣為一圈，原始 RPM 即時計算並完整保存在 RAM。
  * LOAD 去抖預設 50 ms、2.5 秒 MAX 自鎖；LOAD / AUTO / TRIGGER 共用可設定的 MAX 百分比結束（預設 30%）。
  */
 #include <esp_system.h>
@@ -12,6 +13,7 @@
 #include "brd_io.h"
 #include "brd_measurement.h"
 #include "brd_oled.h"
+#include "brd_power.h"
 #include "brd_settings.h"
 #include "brd_settings_ble.h"
 #include "brd_ota.h"
@@ -26,7 +28,13 @@ static void storage_begin(void) {
     (void)err;
 }
 
+/* READY / 採樣需要固定 80 MHz；OTA 期間也不降頻，避免拖慢 Flash 寫入與 BLE 傳輸。 */
+static void update_cpu_speed(void) {
+    brd_power_set_full_speed(brd_measurement_full_speed_required() || brd_ota_is_busy());
+}
+
 static void setup(void) {
+    brd_power_begin();
     storage_begin();
     /* 所有硬體與量測啟動前，先載入 Flash 設定。 */
     brd_settings_begin();
@@ -45,12 +53,14 @@ static void setup(void) {
         brd_measurement_stop();
         brd_bbp_stop();
     }
+    update_cpu_speed();
 }
 static void loop(void) {
     brd_battery_update();
     if (!brd_battery_measurement_allowed()) {
         brd_measurement_stop();
         brd_bbp_stop();
+        update_cpu_speed();
         /* SOC 恢復穩定後先保存 dirty 紀錄，成功才重啟，避免清除被撤回。 */
         if (brd_battery_restart_required() && brd_bbp_prepare_restart()) {
             esp_restart();
@@ -64,6 +74,8 @@ static void loop(void) {
         brd_measurement_begin();
         brd_measurement_update();
     }
+    /* 進入 READY 的同一輪立即鎖定 80 MHz，早於第一個 RPM 下降緣。 */
+    update_cpu_speed();
     /*
         RPM 量測為最高優先：進行中完全略過主 loop 的 OTA/BBP Notify/設定傳輸/NVS。
         不強制 BLE 斷線，僅延後應用層傳輸；電池保護與 OLED 仍維持運作。

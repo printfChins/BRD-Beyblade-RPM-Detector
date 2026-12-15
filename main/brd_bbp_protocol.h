@@ -12,6 +12,12 @@ constexpr size_t PAGE_COUNT = 12;
 constexpr size_t HISTORY_SIZE = 50;
 constexpr size_t CURVE_SIZE = 32;
 constexpr size_t STORAGE_SIZE = 181;
+/* 曲線與 SP 可接受的單圈週期：1000 us = 60000 RPM；1 s = 60 RPM。 */
+constexpr uint32_t PERIOD_MIN_US = 1000U;
+constexpr uint32_t PERIOD_MAX_US = 1000000U;
+inline bool period_valid(uint32_t period_us) {
+    return period_us >= PERIOD_MIN_US && period_us <= PERIOD_MAX_US;
+}
 
 struct State {
     uint32_t total;

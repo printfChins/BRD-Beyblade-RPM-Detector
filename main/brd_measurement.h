@@ -44,6 +44,8 @@ void brd_measurement_stop(void);
 void brd_measurement_update(void);
 /* 量測中禁用主 loop 的 BLE/OTA/Flash 交易；ISR 本身仍可接收下降緣。 */
 bool brd_measurement_capture_active(void);
+/* READY 或轉動採樣中：RPM ISR 啟用，CPU 須固定 80 MHz。 */
+bool brd_measurement_full_speed_required(void);
 /* 非量測時段才允許 Flash 保存及 BLE 初始化重試。 */
 bool brd_measurement_storage_allowed(void);
 /* 設定與清除紀錄只能在非量測安全時段執行。 */

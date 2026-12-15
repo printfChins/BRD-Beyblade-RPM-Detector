@@ -50,7 +50,7 @@ void Profile::reset() {
 void Profile::add_period_us(uint32_t period_us) {
     /* 最多 32 個連續的有效週期，依傳入先後順序保存。
        [注意] BBP 格式要求週期 >=1000us；超出可編碼區間的脈衝不得寫入。 */
-    if (period_us < 1000U || size_ >= CURVE_SIZE) {
+    if (!period_valid(period_us) || size_ >= CURVE_SIZE) {
         return;
     }
     uint32_t rounded = period_us / 8U + (period_us % 8U >= 4U ? 1U : 0U);

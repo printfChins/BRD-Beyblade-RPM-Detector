@@ -33,8 +33,26 @@
 #define PROJECT_VERSION                   "BPX " PROJECT_FIRMWARE_VERSION
 #define PROJECT_BOOT_NAME                 "BRD BPX"
 #define PROJECT_BOOT_VERSION              "FW VER " PROJECT_FIRMWARE_VERSION
-#define CPU_FIXED_FREQ_MHZ                80U
-static_assert(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ == CPU_FIXED_FREQ_MHZ, "Set the CPU to 80 MHz in sdkconfig.");
+/*
+    動態調頻（DFS）：
+    - READY / 轉動採樣期間鎖定 80 MHz，RPM ISR 時間戳與量測前同條件。
+    - 其餘時間 CPU 閒置即降到 CPU_IDLE_FREQ_MHZ；任務執行時回 80 MHz。
+    - BLE 控制器依 modem sleep 自行持有 APB 80 MHz 鎖：廣播 / 連線事件前喚醒升頻，
+      事件之間釋放。低功耗時脈用主晶振，連線時序精度與未調頻時相同。
+    - 不啟用 light sleep。
+    10 MHz = 40 MHz XTAL / 4，PLL 不關閉，升回 80 MHz 只切換時脈來源。
+*/
+#define CPU_MAX_FREQ_MHZ                  80U
+#define CPU_IDLE_FREQ_MHZ                 10U
+static_assert(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ == CPU_MAX_FREQ_MHZ, "Set the CPU to 80 MHz in sdkconfig.");
+static_assert(CPU_IDLE_FREQ_MHZ == 10U || CPU_IDLE_FREQ_MHZ == 20U || CPU_IDLE_FREQ_MHZ == 40U,
+              "Idle CPU frequency must be 40 MHz XTAL divided by 1, 2 or 4.");
+#if !defined(CONFIG_PM_ENABLE)
+#error "Enable CONFIG_PM_ENABLE (see sdkconfig.defaults) for dynamic frequency scaling."
+#endif
+#if !defined(CONFIG_BT_CTRL_MODEM_SLEEP) || !defined(CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL)
+#error "Enable BLE modem sleep with the main XTAL low-power clock (see sdkconfig.defaults)."
+#endif
 #define MAIN_LOOP_DELAY_MS                1UL
 
 /* 預設名稱固定，BLE 更名後以 NVS 有效名稱優先。 */
@@ -216,14 +234,17 @@ static_assert(BBP_BATTERY_CRITICAL_PERCENT <= BBP_BATTERY_WARNING_PERCENT &&
     BRD_MEASUREMENT_MODE_TRIGGER:
         LOAD 穩定 HIGH 達去抖時間後歸零並啟用 1 次採樣（顯示 READY）；
         啟用後即使 LOAD 解除仍保持 READY，RPM 照常計算。
-        結束條件與 LOAD 相同；結束時 MAX > TRIGGER_LAUNCH_MIN_RPM 才算發射成功，
-        發布紀錄、進 HOLD 並取消這次啟用；未超過門檻則丟棄本段資料、維持 READY。
+        有轉速即開始記錄，結束條件與 LOAD 相同（轉停或降到 MAX 結束百分比）；
+        不設最低轉速門檻，結束即發布紀錄、進 HOLD 並取消這次啟用。
         HOLD 結束後不需先解除裝載：LOAD 仍 HIGH 去抖確認即重新 READY。
+        READY 每滿 TRIGGER_READY_RECHECK_MS 複查一次去抖後的 LOAD：
+        已解除則關閉 READY 回 WAIT LOAD；仍裝載則再保持一個週期。
+        每次重新進入 READY 都重新計時；轉動採樣期間不計時。
 */
 #define BRD_MEASUREMENT_MODE_LOAD         0U
 #define BRD_MEASUREMENT_MODE_AUTO         1U
 #define BRD_MEASUREMENT_MODE_TRIGGER      2U
-#define TRIGGER_LAUNCH_MIN_RPM            1000U
+#define TRIGGER_READY_RECHECK_MS          30000UL
 #ifndef BRD_MEASUREMENT_MODE
 #define BRD_MEASUREMENT_MODE              BRD_MEASUREMENT_MODE_TRIGGER
 #endif
@@ -236,7 +257,7 @@ static_assert(BBP_BATTERY_CRITICAL_PERCENT <= BBP_BATTERY_WARNING_PERCENT &&
 #define RPM_VALID_MAX                    60000UL
 /* 無濾波原始週期 RAM（16384 筆 x 4 bytes = 64 KiB）。 */
 #define RPM_RAW_CAPTURE_CAPACITY          16384U
-/* BLE 曲線只使用量測起始的前 32 圈，一圈一點；完成後才轉換。 */
+/* BLE 曲線取量測起始的前 32 個有效週期，一圈一點；完成後才轉換。 */
 #define RPM_BLE_CURVE_POINTS              32U
 #define RPM_ZERO_TIMEOUT_MS              300UL
 #define PRELAUNCH_IDLE_RESET_MS           3000UL
@@ -293,8 +314,8 @@ static_assert(BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_LOAD ||
               BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_AUTO ||
               BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_TRIGGER,
               "Invalid BRD measurement mode.");
-static_assert(TRIGGER_LAUNCH_MIN_RPM > 0U && TRIGGER_LAUNCH_MIN_RPM < RPM_VALID_MAX,
-              "Invalid TRIGGER launch threshold.");
+static_assert(TRIGGER_READY_RECHECK_MS > LOAD_IR_DEBOUNCE_US / 1000UL &&
+              TRIGGER_READY_RECHECK_MS < 0x80000000UL, "Invalid TRIGGER READY recheck interval.");
 static_assert(AUTO_RPM_THRESHOLD > 0U && AUTO_RPM_THRESHOLD < RPM_VALID_MAX,
               "Invalid AUTO RPM threshold.");
 static_assert(AUTO_RESET_ZERO_MS > 0UL &&

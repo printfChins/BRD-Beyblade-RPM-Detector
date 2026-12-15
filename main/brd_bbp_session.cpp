@@ -19,7 +19,7 @@ void Session::reset_capture() {
     started_ = launched_ = pending_ = blocked_ = false;
 }
 void Session::period(uint32_t period_us, uint32_t event_us, bool record_profile) {
-    if (blocked_ || pending_ || period_us < 1000U || period_us > 1000000U) {
+    if (blocked_ || pending_ || !period_valid(period_us)) {
         return;
     }
     /* 整次量測 MAX 作為 BRD 的代表 SP 測試映射。
@@ -32,7 +32,7 @@ void Session::period(uint32_t period_us, uint32_t event_us, bool record_profile)
         first_period_us_ = event_us;
         started_ = true;
     }
-    /* 只在停止採樣後依序加入「前 32 圈，一圈一點」。
+    /* 只在停止採樣後依序加入「前 32 個有效週期，一圈一點」。
        後續 MAX 不插入曲線；量測期只將原始週期寫入 brd_measurement.cpp RAM。 */
     if (record_profile) {
         profile_.add_period_us(period_us);

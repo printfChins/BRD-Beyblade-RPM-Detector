@@ -143,6 +143,27 @@ static void check_curve_first_32_consecutive_revolutions() {
     /* 第 33 圈 2000us=250 若插入曲線，下列每一圈逐筆比對會失敗。 */
 }
 
+/*
+    前 32 圈中夾兩筆超出 60000 RPM 的週期（800 us）：曲線跳過這兩筆，
+    由後面的有效週期遞補，仍收滿 32 個有效點且順序不變。
+*/
+static void check_curve_first_32_valid_periods() {
+    reset_mode(BRD_MEASUREMENT_MODE_AUTO);
+    falling(100U);
+    for (uint32_t index = 0U; index < RPM_BLE_CURVE_POINTS + 2U; ++index) {
+        falling(index == 3U || index == 10U ? 800U : 2000U + index * 8U);
+    }
+    falling(20000U); /* 3000 RPM < 60000*30%，結束。 */
+    assert(brd_measurement_get_display().hold_active);
+    g_session.update(test_micros(), 0U);
+    uint32_t expected = 0U;
+    for (uint32_t index = 0U; index < RPM_BLE_CURVE_POINTS + 2U; ++index) {
+        if (index == 3U || index == 10U) { continue; }
+        assert(g_session.state().curve[expected++] == (2000U + index * 8U) / 8U);
+    }
+    assert(expected == RPM_BLE_CURVE_POINTS);
+}
+
 static void check_raw_unfiltered_and_wrap() {
     reset_mode(BRD_MEASUREMENT_MODE_AUTO);
     assert(test_interrupts[RPM_IR_GPIO] != nullptr);
@@ -198,6 +219,7 @@ int main() {
     static_assert(RPM_IR_TRIGGER_EDGE == GPIO_INTR_NEGEDGE, "RPM must configure FALLING only");
     check_load_direct_finish();
     check_curve_first_32_consecutive_revolutions();
+    check_curve_first_32_valid_periods();
     check_raw_unfiltered_and_wrap();
     check_capture_capacity_and_queue_overflow();
     puts("PASS: FALLING-only, first 32 revolutions, late MAX excluded from curve, raw RPM/MAX, immediate stop, deferred BLE, wrap and overflow.");

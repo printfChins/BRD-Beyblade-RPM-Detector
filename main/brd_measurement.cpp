@@ -1,7 +1,7 @@
 /*
     GPIO3 僅使用 FALLING 中斷；每兩次下降緣形成一次完整旋轉週期。
     每筆非零原始週期直接換算即時 RPM 並持續更新 MAX，不做平滑或去噪。
-    量測期間只寫原始週期至固定 RAM；HOLD 後按順序輸出「前 32 圈，一圈一點」。
+    量測期間只寫原始週期至固定 RAM；HOLD 後按順序輸出「前 32 個有效週期，一圈一點」。
     LOAD 去抖、AUTO 最低轉速資格、無脈衝歸零、MAX HOLD、低電中止及時間回繞。
     [注意] 原始模式不抑制雜訊；硬體假下降緣會直接反映於 RPM/MAX。
 */
@@ -16,6 +16,7 @@
 
 #include "brd_config.h"
 #include "brd_bbp.h"
+#include "brd_bbp_protocol.h"
 #include "brd_measurement.h"
 /* 四項參數讀取執行時設定，ISR 不存取設定模型。 */
 #include "brd_settings.h"
@@ -83,6 +84,9 @@ static bool g_max_lock = false;
 static bool g_load_release_required = false;
 static bool g_max_frame_seen = false;
 static uint32_t g_max_lock_start_ms = 0UL;
+/* TRIGGER READY 複查計時；重新進入 READY 時清除，於下一次 update 起算。 */
+static bool g_ready_timer_active = false;
+static uint32_t g_ready_timer_start_ms = 0UL;
 
 static void increment_counter(uint32_t &value) {
     if (value != UINT32_MAX) {
@@ -241,16 +245,50 @@ static void reset_measurement(bool loaded) {
     /* 真正開始新量測後，結束上一輪的解除裝載閘門。 */
     g_load_release_required = false;
     g_max_frame_seen = false;
+    g_ready_timer_active = false;
     g_display_generation++;
     update_modification_window();
 }
 
 /*
+    TRIGGER：READY 每滿 TRIGGER_READY_RECHECK_MS 複查去抖後的 LOAD。
+    仍裝載就再保持一個週期；已解除則關閉 READY、回 WAIT LOAD 並卸除 RPM ISR。
+    在事件批次處理完才檢查，同批已開始轉動就不會被關閉。
+*/
+static void check_trigger_ready_timeout(void) {
+    if (!measurement_is_trigger() || g_state != BRD_STATE_LOADED_READY) {
+        g_ready_timer_active = false;
+        return;
+    }
+    if (g_settings_paused) {
+        return;
+    }
+    const uint32_t now_ms = brd_millis();
+    if (!g_ready_timer_active) {
+        g_ready_timer_active = true;
+        g_ready_timer_start_ms = now_ms;
+        return;
+    }
+    if ((uint32_t)(now_ms - g_ready_timer_start_ms) < TRIGGER_READY_RECHECK_MS) {
+        return;
+    }
+    if (g_load_stable == LOAD_ACTIVE_LEVEL) {
+        g_ready_timer_start_ms = now_ms;
+        return;
+    }
+    reset_measurement(false);
+    set_rpm_interrupt(false);
+    /* 轉動後 LOAD ISR 可能已卸除；回 WAIT LOAD 時恢復，下一次裝載立即受理。 */
+    set_load_interrupt(true);
+}
+
+/*
     只有停止取樣後才執行 BBP 曲線資料轉換。
-    曲線嚴格採用轉動後的前 32 個完整 Falling-to-Falling 週期，
-           每個週期只佔一點，保持原始先後次序。少於 32 圈時由既有協定補零。
-    每圈的原始週期先存入 g_raw_periods；RPM/MAX 仍計算整段量測。
-           全程 MAX 獨立寫入 BBP 代表 SP，曲線不必包含全程最高點。
+    曲線從第一個非零週期起，依原始順序取前 32 個有效週期（每圈一點、不重排）；
+    超出 BBP 可編碼範圍的週期跳過，由下一個有效週期遞補。
+    結束點：收滿 32 點，或轉停（無脈衝歸零），或降到 MAX 結束百分比，以先到者為準；
+    不足 32 點時由既有協定補零。
+    全程 MAX 獨立寫入 BBP 代表 SP，曲線不必包含全程最高點。
 */
 static void publish_stopped_capture(void) {
     if (g_raw_period_count == 0U || g_max_period_us == 0U) {
@@ -260,11 +298,14 @@ static void publish_stopped_capture(void) {
     /* 全程 MAX 單獨發送給 Session，不佔用 32 點曲線。 */
     brd_bbp_capture_period(g_max_period_us, g_launch_us, false);
 
-    /* 直接讀取從第一圈起連續的前 32 筆，絕不均勻抽點或補入後期 MAX。 */
-    const uint32_t points = g_raw_period_count < RPM_BLE_CURVE_POINTS ?
-                            g_raw_period_count : RPM_BLE_CURVE_POINTS;
-    for (uint32_t index = 0U; index < points; ++index) {
+    /* 依原始順序取前 32 個有效週期，絕不均勻抽點或補入後期 MAX。 */
+    uint32_t points = 0U;
+    for (uint32_t index = 0U; index < g_raw_period_count && points < RPM_BLE_CURVE_POINTS; ++index) {
+        if (!brd_bbp::period_valid(g_raw_periods[index])) {
+            continue;
+        }
         brd_bbp_capture_period(g_raw_periods[index], g_launch_us, true);
+        ++points;
     }
 
     brd_bbp_capture_launch(g_launch_us);
@@ -325,15 +366,6 @@ static void check_launch_threshold(uint32_t event_us, bool quiet_timeout = false
     if (!reached_finish) {
         return;
     }
-    if (measurement_is_trigger() && g_max_rpm <= TRIGGER_LAUNCH_MIN_RPM) {
-        /*
-            TRIGGER：本段 MAX 未超過發射門檻，不算發射、不發布。
-            保留這次啟用並歸零，維持 READY 等待真正的發射。
-        */
-        reset_measurement(true);
-        return;
-    }
-
     g_launch_us = event_us;
     g_state = BRD_STATE_SPINNING_LAUNCHED;
     increment_counter(g_diagnostics.launch_events);
@@ -729,6 +761,7 @@ void brd_measurement_update(void) {
     }
     if (!g_max_lock) {
         advance_input_time(now_us, true, false);
+        check_trigger_ready_timeout();
     }
     update_modification_window();
 }
@@ -818,6 +851,7 @@ void brd_measurement_resume_after_settings(bool applied) {
         }
         g_state = !measurement_uses_load() && !g_max_lock ?
                   BRD_STATE_LOADED_READY : BRD_STATE_WAIT_LOAD;
+        g_ready_timer_active = false;
     }
     portENTER_CRITICAL(&g_input_mux);
     g_settings_paused = false;
@@ -827,6 +861,17 @@ void brd_measurement_resume_after_settings(bool applied) {
         restart_input_capture();
         set_rpm_interrupt(!measurement_uses_load() || g_state == BRD_STATE_LOADED_READY);
     }
+}
+
+/*
+    READY 與轉動採樣期間需要固定 80 MHz：RPM ISR 已啟用，
+    不可承受閒置降頻後中斷進入時的升頻延遲。WAIT LOAD / HOLD / 停止時可降頻。
+*/
+bool brd_measurement_full_speed_required(void) {
+    return g_measurement_enabled &&
+           (g_state == BRD_STATE_LOADED_READY ||
+            g_state == BRD_STATE_SPINNING_LOADED ||
+            g_state == BRD_STATE_SPINNING_LAUNCHED);
 }
 
 /* 主 loop 以此禁止量測期間執行 Notify/歷史寫入/OTA 排程。 */
