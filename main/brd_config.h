@@ -213,11 +213,19 @@ static_assert(BBP_BATTERY_CRITICAL_PERCENT <= BBP_BATTERY_WARNING_PERCENT &&
         有效發射: RPM 曾大於等於門檻，之後即時 RPM 嚴格低於 MAX 的設定百分比。
         有效歸零: RPM 小於門檻，之後無有效 RPM 持續至少 250 ms。
         達門檻後共用 RPM_ZERO_TIMEOUT_MS 的無脈衝歸零備援，立即封存有效結果。
+    BRD_MEASUREMENT_MODE_TRIGGER:
+        LOAD 穩定 HIGH 達去抖時間後歸零並啟用 1 次採樣（顯示 READY）；
+        啟用後即使 LOAD 解除仍保持 READY，RPM 照常計算。
+        結束條件與 LOAD 相同；結束時 MAX > TRIGGER_LAUNCH_MIN_RPM 才算發射成功，
+        發布紀錄、進 HOLD 並取消這次啟用；未超過門檻則丟棄本段資料、維持 READY。
+        HOLD 結束後不需先解除裝載：LOAD 仍 HIGH 去抖確認即重新 READY。
 */
 #define BRD_MEASUREMENT_MODE_LOAD         0U
 #define BRD_MEASUREMENT_MODE_AUTO         1U
+#define BRD_MEASUREMENT_MODE_TRIGGER      2U
+#define TRIGGER_LAUNCH_MIN_RPM            1000U
 #ifndef BRD_MEASUREMENT_MODE
-#define BRD_MEASUREMENT_MODE              BRD_MEASUREMENT_MODE_LOAD
+#define BRD_MEASUREMENT_MODE              BRD_MEASUREMENT_MODE_TRIGGER
 #endif
 #define AUTO_RPM_THRESHOLD                2000U
 #define AUTO_RESET_ZERO_MS                250UL
@@ -233,7 +241,7 @@ static_assert(BBP_BATTERY_CRITICAL_PERCENT <= BBP_BATTERY_WARNING_PERCENT &&
 #define RPM_ZERO_TIMEOUT_MS              300UL
 #define PRELAUNCH_IDLE_RESET_MS           3000UL
 #define POST_LAUNCH_NO_RPM_TIMEOUT_MS      1200UL
-/* 兩模式共用預設 30%；BLE API 可以修改為 1..100%。 */
+/* 三種模式共用預設 30%；BLE API 可以修改為 1..100%。 */
 #define POST_LAUNCH_FINISH_PERCENT        30U
 
 /*
@@ -282,8 +290,11 @@ static_assert(BATTERY_SAMPLE_INTERVAL_MS < 0x80000000UL / 3UL &&
 static_assert(LOAD_ISR_QUEUE_SIZE >= 2U && LOAD_ISR_QUEUE_SIZE <= 256U,
               "LOAD queue size must be between 2 and 256.");
 static_assert(BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_LOAD ||
-              BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_AUTO,
+              BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_AUTO ||
+              BRD_MEASUREMENT_MODE == BRD_MEASUREMENT_MODE_TRIGGER,
               "Invalid BRD measurement mode.");
+static_assert(TRIGGER_LAUNCH_MIN_RPM > 0U && TRIGGER_LAUNCH_MIN_RPM < RPM_VALID_MAX,
+              "Invalid TRIGGER launch threshold.");
 static_assert(AUTO_RPM_THRESHOLD > 0U && AUTO_RPM_THRESHOLD < RPM_VALID_MAX,
               "Invalid AUTO RPM threshold.");
 static_assert(AUTO_RESET_ZERO_MS > 0UL &&
@@ -321,7 +332,7 @@ static_assert(POST_LAUNCH_FINISH_PERCENT > 0U && POST_LAUNCH_FINISH_PERCENT <= 1
               "Invalid finish percentage.");
 static_assert(LOAD_IR_DEBOUNCE_US >= 10000UL && LOAD_IR_DEBOUNCE_US < 0x80000000UL,
               "LOAD state must remain unchanged for at least 10 ms.");
-static_assert(LOAD_MAX_HOLD_MS == OLED_MAX_HOLD_MS, "Default LOAD/AUTO HOLD must match.");
+static_assert(LOAD_MAX_HOLD_MS == OLED_MAX_HOLD_MS, "Default HOLD must match for all modes.");
 static_assert(OLED_MAX_HOLD_MS >= HOLD_MIN_MS && OLED_MAX_HOLD_MS <= HOLD_MAX_MS,
               "Default HOLD must be in BLE setting range.");
 static_assert(OLED_MAX_HOLD_MS >= 2000UL && OLED_MAX_HOLD_MS < 0x80000000UL,

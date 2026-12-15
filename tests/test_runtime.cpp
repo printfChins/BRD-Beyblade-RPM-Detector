@@ -59,6 +59,8 @@ static void fresh_auto() {
 int main() {
     /* 無有效 NVS 設定時，容量使用出廠 300 mAh，充電關閉 BLE 預設停用。 */
     brd_settings_begin();
+    /* 出廠預設為 TRIGGER 模式。 */
+    assert(brd_settings_get().mode == BRD_MEASUREMENT_MODE_TRIGGER);
     assert(brd_settings_get().battery_capacity_mah == BATTERY_CAPACITY_300_MAH);
     assert(brd_settings_get().charging_ble_off == 0U);
     assert(brd_settings_bluetooth_allowed(true));

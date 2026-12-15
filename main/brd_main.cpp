@@ -1,7 +1,7 @@
 /*
  * BPX 韌體入口：電池檢查及開機畫面後才初始化 BLE，再啟動量測。
  * 80 MHz；GPIO3 下降緣到下降緣為一圈，原始 RPM 即時計算並完整保存在 RAM。
- * LOAD 去抖預設 50 ms、2.5 秒 MAX 自鎖；AUTO / LOAD 共用可設定的 MAX 百分比結束（預設 30%）。
+ * LOAD 去抖預設 50 ms、2.5 秒 MAX 自鎖；LOAD / AUTO / TRIGGER 共用可設定的 MAX 百分比結束（預設 30%）。
  */
 #include <esp_system.h>
 #include <nvs_flash.h>

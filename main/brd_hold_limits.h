@@ -1,4 +1,4 @@
-/* HOLD 預設值與上下限（LOAD / AUTO 共用）。 */
+/* HOLD 預設值與上下限（LOAD / AUTO / TRIGGER 共用）。 */
 #ifndef BRD_HOLD_LIMITS_H
 #define BRD_HOLD_LIMITS_H
 

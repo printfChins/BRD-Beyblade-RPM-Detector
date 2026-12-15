@@ -53,6 +53,7 @@ CASES = [
     ('test_ota_history', BBP, BLE_FAKE, runs(())),
     ('test_hold_guard', 'brd_measurement ' + SESSION, '', runs(())),
     ('test_load_hold_sequence', 'brd_measurement ' + SESSION, '', runs(())),
+    ('test_trigger_sequence', 'brd_measurement ' + SESSION, '', runs(())),
     ('test_bbp_link', BBP, BLE_FAKE, runs(*[(str(case),) for case in range(1, 7)])),
     ('test_battery_curve', 'brd_battery', '', runs(())),
     ('test_measurement_fixes', MEASURE, BLE_FAKE,

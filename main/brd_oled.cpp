@@ -818,13 +818,15 @@ static void oled_begin_frame(const brd_display_t &display, uint8_t battery_perce
     g_frame_is_adc_fault = false;
     g_warning_frame_drawn = false;
     oled_clear_buffer();
-    /* HOLD 優先顯示；第二行保留本次 MAX 轉速。 */
+    /* HOLD 優先顯示；第二行保留本次 MAX 轉速。TRIGGER 已啟用採樣時顯示 READY。 */
     g_frame_ota = brd_ota_get_display();
+    const uint8_t mode = brd_settings_get().mode;
+    const char *ready_text = mode == BRD_MEASUREMENT_MODE_TRIGGER ? "READY" : "LOADED READY";
     const char *status_line = g_frame_ota.active ?
         (g_frame_ota.verifying ? "VERIFY" : (g_frame_ota.phase == brd_ota::COMPLETE ? "OTA DONE" : "OTA UPDATE")) :
         (display.hold_active ? "HOLD" :
-        (brd_settings_get().mode == BRD_MEASUREMENT_MODE_AUTO ? "AUTO READY" :
-         (display.loaded ? "LOADED READY" : "WAIT LOAD")));
+        (mode == BRD_MEASUREMENT_MODE_AUTO ? "AUTO READY" :
+         (display.loaded ? ready_text : "WAIT LOAD")));
     oled_draw_text(0U, 0U, status_line, 1U);
     if (g_frame_ota.active) {
         /* OTA 專用版面：左側扇形圓盤，百分比置於 OLED 水平中央。 */

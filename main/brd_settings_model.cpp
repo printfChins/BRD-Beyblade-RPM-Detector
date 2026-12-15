@@ -30,7 +30,8 @@ bool equal(const Values &first, const Values &second) {
 }
 bool valid(const Values &value, uint32_t rpm_limit) {
     /* 設定驗證共用容量檔位清單。 */
-    return value.mode <= 1U && value.charging_ble_off <= 1U &&
+    /* 0=LOAD、1=AUTO、2=TRIGGER。 */
+    return value.mode <= 2U && value.charging_ble_off <= 1U &&
            value.finish_percent >= 1U && value.finish_percent <= 100U &&
            value.auto_min_rpm >= 1U && value.auto_min_rpm < rpm_limit &&
            brd_battery_capacity_is_supported(value.battery_capacity_mah) &&
@@ -108,7 +109,7 @@ Status Manager::stage(uint8_t parameter, uint32_t value) {
     Values next = staged_;
     switch (parameter) {
         case PARAM_MODE:
-            if (value > 1U) { return OUT_OF_RANGE; }
+            if (value > 2U) { return OUT_OF_RANGE; }
             next.mode = static_cast<uint8_t>(value);
             break;
         case PARAM_CHARGING_BLE_OFF:

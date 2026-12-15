@@ -95,8 +95,15 @@ static bool time_before(uint32_t first, uint32_t second) {
     return (int32_t)(first - second) < 0;
 }
 
+/* LOAD 與 TRIGGER 都以 LOAD GPIO 作為開始條件；AUTO 不讀 LOAD。 */
 static bool measurement_uses_load(void) {
-    return brd_settings_get().mode == BRD_MEASUREMENT_MODE_LOAD;
+    const uint8_t mode = brd_settings_get().mode;
+    return mode == BRD_MEASUREMENT_MODE_LOAD || mode == BRD_MEASUREMENT_MODE_TRIGGER;
+}
+
+/* TRIGGER：裝載只負責啟用 1 次採樣，啟用後 LOAD 解除不取消 READY。 */
+static bool measurement_is_trigger(void) {
+    return brd_settings_get().mode == BRD_MEASUREMENT_MODE_TRIGGER;
 }
 
 /* WAIT / READY / 完成後 HOLD 可修改；SPINNING 不可修改。 */
@@ -269,7 +276,8 @@ static void finish_measurement(void) {
         return;
     }
     if (!g_has_valid_rpm) {
-        reset_measurement(false);
+        /* 沒有有效 RPM 不算發射；TRIGGER 保留啟用。 */
+        reset_measurement(measurement_is_trigger());
         return;
     }
 
@@ -285,7 +293,8 @@ static void finish_measurement(void) {
     g_show_max = true;
     g_display_generation++;
     g_max_lock = true;
-    g_load_release_required = measurement_uses_load();
+    /* TRIGGER 不需先確認解除裝載，HOLD 結束後 LOAD HIGH 去抖即重新 READY。 */
+    g_load_release_required = measurement_uses_load() && !measurement_is_trigger();
     g_max_frame_seen = false;
     g_max_lock_start_ms = brd_millis();
     g_state = BRD_STATE_HOLD;
@@ -314,6 +323,14 @@ static void check_launch_threshold(uint32_t event_us, bool quiet_timeout = false
     const bool reached_finish = measurement_uses_load() ?
         (current_scaled <= finish_scaled) : (current_scaled < finish_scaled);
     if (!reached_finish) {
+        return;
+    }
+    if (measurement_is_trigger() && g_max_rpm <= TRIGGER_LAUNCH_MIN_RPM) {
+        /*
+            TRIGGER：本段 MAX 未超過發射門檻，不算發射、不發布。
+            保留這次啟用並歸零，維持 READY 等待真正的發射。
+        */
+        reset_measurement(true);
         return;
     }
 
@@ -427,8 +444,9 @@ static void handle_load_change(uint32_t confirmed_us) {
         return;
     }
 
-    if (g_state == BRD_STATE_LOADED_READY) {
-        /* 尚未出現 RPM 就取消裝載時，回 WAIT_LOAD 並維持歸零。 */
+    if (g_state == BRD_STATE_LOADED_READY && !measurement_is_trigger()) {
+        /* 尚未出現 RPM 就取消裝載時，回 WAIT_LOAD 並維持歸零。
+           TRIGGER 已啟用的 1 次採樣不因解除裝載而取消。 */
         reset_measurement(false);
         set_rpm_interrupt(false);
     }
@@ -519,7 +537,9 @@ static void advance_input_time(uint32_t until_us, bool include_equal_timeouts,
             g_quiet_expired = true;
             check_launch_threshold(deadline, true);
         } else if (timer == INPUT_TIMER_IDLE) {
-            reset_measurement(!measurement_uses_load() || g_load_stable == LOAD_ACTIVE_LEVEL);
+            /* TRIGGER 的啟用與裝載狀態無關，閒置歸零後仍維持 READY。 */
+            reset_measurement(!measurement_uses_load() || measurement_is_trigger() ||
+                              g_load_stable == LOAD_ACTIVE_LEVEL);
         } else if (timer == INPUT_TIMER_EMPTY_LAUNCH) {
             finish_measurement();
         } else if (timer == INPUT_TIMER_AUTO_RESET) {
@@ -603,7 +623,7 @@ void brd_measurement_update(void) {
         return;
     }
     if (g_max_lock) {
-        /* LOAD/AUTO 共用 SAVE 成功後生效的 HOLD 時間。 */
+        /* 三種模式共用 SAVE 成功後生效的 HOLD 時間。 */
         const uint32_t hold_interval_ms = brd_settings_get().hold_ms;
         if ((uint32_t)(brd_millis() - g_max_lock_start_ms) < hold_interval_ms) {
             return;
@@ -615,7 +635,15 @@ void brd_measurement_update(void) {
         */
         g_max_lock = false;
         g_state = BRD_STATE_WAIT_LOAD;
-        if (measurement_uses_load()) {
+        if (measurement_is_trigger()) {
+            /*
+                TRIGGER：HOLD 期間的 LOAD 一律忽略，HOLD 結束後不要求先解除裝載。
+                穩定狀態視為未裝載，restart_input_capture() 讀回實體電位；
+                若仍為 HIGH，完整去抖確認後立即歸零並重新 READY。
+            */
+            g_load_release_required = false;
+            g_load_stable = !LOAD_ACTIVE_LEVEL;
+        } else if (measurement_uses_load()) {
             g_load_release_required = true;
         } else {
             /* AUTO HOLD 結束後回邏輯 READY；MAX 保留到下一次 RPM 啟動。 */
@@ -713,10 +741,11 @@ brd_display_t brd_measurement_get_display(void) {
         GPIO1 尚 HIGH 就誤顯示 LOADED READY。進行中的量測以去抖後的
         LOAD 狀態作為 BLE bit2；下一輪必須真實 LOW->HIGH 去抖。
     */
-    display.loaded = measurement_uses_load() ?
-                     (g_state != BRD_STATE_WAIT_LOAD &&
-                      g_state != BRD_STATE_HOLD &&
-                      g_load_stable == LOAD_ACTIVE_LEVEL) :
+    /* TRIGGER：已啟用 1 次採樣即為 READY，不論 LOAD 是否仍在。 */
+    const bool armed = g_state != BRD_STATE_WAIT_LOAD && g_state != BRD_STATE_HOLD;
+    display.loaded = measurement_is_trigger() ? armed :
+                     measurement_uses_load() ?
+                     (armed && g_load_stable == LOAD_ACTIVE_LEVEL) :
                      (g_current_rpm != 0U);
     display.show_max = g_show_max;
     display.value = g_show_max ? g_display_max : g_current_rpm;
@@ -743,10 +772,14 @@ void brd_measurement_max_frame_presented(uint32_t generation) {
     disable_input_capture();
 }
 
-/* LOAD 維持 WAIT_LOAD；AUTO 的 READY 亦屬非量測安全時段。 */
+/*
+    LOAD 維持 WAIT_LOAD；AUTO 的 READY 亦屬非量測安全時段。
+    TRIGGER 的 READY 可在解除裝載後長時間維持，同樣視為安全時段。
+*/
 bool brd_measurement_storage_allowed(void) {
     return !g_measurement_enabled || g_state == BRD_STATE_WAIT_LOAD ||
-           (!measurement_uses_load() && g_state == BRD_STATE_LOADED_READY);
+           ((!measurement_uses_load() || measurement_is_trigger()) &&
+            g_state == BRD_STATE_LOADED_READY);
 }
 
 /* callback 與主 loop 共用安全窗口；已排入 GPIO 事件時先處理量測。 */
@@ -779,6 +812,10 @@ void brd_measurement_resume_after_settings(bool applied) {
         g_current_rpm = g_max_rpm = 0U;
         g_auto_launch_candidate = false;
         g_load_stable = measurement_uses_load() ? LOW : LOAD_ACTIVE_LEVEL;
+        if (measurement_is_trigger()) {
+            /* TRIGGER 沒有解除裝載閘門；切換自 LOAD 時不得沿用。 */
+            g_load_release_required = false;
+        }
         g_state = !measurement_uses_load() && !g_max_lock ?
                   BRD_STATE_LOADED_READY : BRD_STATE_WAIT_LOAD;
     }

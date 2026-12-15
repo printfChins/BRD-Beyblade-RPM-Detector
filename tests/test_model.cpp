@@ -26,7 +26,7 @@ int main() {
     assert(model.stage(PARAM_FINISH_PERCENT, 0U) == OUT_OF_RANGE);
     assert(model.stage(PARAM_FINISH_PERCENT, 101U) == OUT_OF_RANGE);
     assert(model.stage(PARAM_FINISH_PERCENT, 100U) == OK);
-    assert(model.stage(PARAM_MODE, 2U) == OUT_OF_RANGE);
+    assert(model.stage(PARAM_MODE, 3U) == OUT_OF_RANGE);
     assert(model.stage(PARAM_CHARGING_BLE_OFF, 2U) == OUT_OF_RANGE);
     assert(model.stage(PARAM_HOLD_MS, HOLD_MIN_MS - 1U) == OUT_OF_RANGE);
     assert(model.stage(PARAM_HOLD_MS, HOLD_MAX_MS + 1U) == OUT_OF_RANGE);

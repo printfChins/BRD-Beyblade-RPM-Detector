@@ -17,13 +17,14 @@ constexpr size_t STORAGE_SIZE = 24U;
 constexpr size_t LEGACY_STORAGE_SIZE = 16U;
 constexpr size_t V3_STORAGE_SIZE = 20U;
 enum Parameter : uint8_t {
+    /* 0=LOAD、1=AUTO、2=TRIGGER。 */
     PARAM_MODE = 1U,
     PARAM_AUTO_MIN_RPM = 2U,
     PARAM_FINISH_PERCENT = 3U,
     PARAM_CHARGING_BLE_OFF = 4U,
     /* BLE SET ID=05，容量檔位定義於 brd_battery_capacity.h。 */
     PARAM_BATTERY_CAPACITY_MAH = 5U,
-    /* LOAD/AUTO 共用 HOLD 自鎖時間 (ms)。 */
+    /* 三種模式共用 HOLD 自鎖時間 (ms)。 */
     PARAM_HOLD_MS = 6U,
     /* 充電電流 mA 與左手 180° 旋轉 (0=原向, 1=反轉)。 */
     PARAM_CHARGE_CURRENT_MA = 7U,
