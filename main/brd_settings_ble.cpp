@@ -245,7 +245,6 @@ bool brd_settings_ble_create(brd_ble::Server *server) {
     /* 單 byte READ/WRITE，APP 寫入後可立即 READ 確認。 */
     g_display_page_characteristic = service->createCharacteristic(
         SETTINGS_DISPLAY_PAGE_UUID, brd_ble::Read | brd_ble::Write, 1U);
-    /* 新特徵皆在原設定服務；既有 BBP/OTA UUID 不變。 */
     brd_ble::Characteristic *firmware = service->createCharacteristic(
         SETTINGS_FW_VERSION_UUID, brd_ble::Read, sizeof(PROJECT_FIRMWARE_VERSION));
     brd_ble::Characteristic *name = service->createCharacteristic(
@@ -253,11 +252,11 @@ bool brd_settings_ble_create(brd_ble::Server *server) {
         BBP_DEVICE_NAME_MAX_LENGTH);
     brd_ble::Characteristic *name_status = service->createCharacteristic(
         SETTINGS_DEVICE_NAME_STATUS_UUID, brd_ble::Read, 1U);
+    /* 容量、HOLD、充電電流與螢幕方向只能讀取，修改一律透過 8-byte C1 請求。 */
     brd_ble::Characteristic *capacity = service->createCharacteristic(
         SETTINGS_BATTERY_CAPACITY_UUID, brd_ble::Read, 4U);
     brd_ble::Characteristic *hold = service->createCharacteristic(
         SETTINGS_HOLD_DURATION_UUID, brd_ble::Read, 4U);
-    /* 新特徵只 READ，SET 仍使用 8-byte C1 協議。 */
     brd_ble::Characteristic *charge_current = service->createCharacteristic(
         SETTINGS_CHARGE_CURRENT_UUID, brd_ble::Read, 4U);
     brd_ble::Characteristic *oled_rotation = service->createCharacteristic(

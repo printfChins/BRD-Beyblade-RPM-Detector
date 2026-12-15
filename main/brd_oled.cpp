@@ -844,8 +844,7 @@ static void oled_begin_frame(const brd_display_t &display, uint8_t battery_perce
     } else if (g_frame_ble_connected) {
         oled_draw_bluetooth_icon();
     }
-    /* 移除主頁電量百分比文字及動態座標。
-       電池填充比例與充電閃電；電池固定靠右，占 20px。 */
+    /* 電池圖示固定靠右、占 20px，顯示填充比例與充電閃電，不顯示百分比文字。 */
     const uint8_t battery_x = static_cast<uint8_t>(OLED_WIDTH - 20U);
     oled_draw_battery_icon(battery_x, 0U, battery_percent);
     if (charging) {

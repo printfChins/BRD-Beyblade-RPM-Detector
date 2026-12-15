@@ -1,6 +1,6 @@
 /*
-    共用電池容量檔位，設定模型及充電計時共用，避免容量定義不一致。
-    充電電流固定由 brd_config.h 設定，放電電壓 SOC 查表不更動。
+    電池容量檔位與充電電流範圍，設定模型與充電計時共用，避免定義不一致。
+    放電 SOC 依電壓查表，不受容量設定影響。
 */
 #ifndef BRD_BATTERY_CAPACITY_H
 #define BRD_BATTERY_CAPACITY_H

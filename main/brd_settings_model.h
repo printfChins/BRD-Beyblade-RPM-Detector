@@ -1,5 +1,5 @@
 /*
-    四項設定、RAM 草稿、保存狀態與固定長度 BLE / NVS 編碼。
+    裝置設定的 RAM 草稿、保存狀態與固定長度 BLE / NVS 編碼。
     本檔不依賴 ESP-IDF，所有操作由主 loop 執行。
 */
 #ifndef BRD_SETTINGS_MODEL_H
@@ -12,8 +12,7 @@
 namespace brd_settings {
 constexpr size_t REQUEST_SIZE = 8U;
 constexpr size_t RESPONSE_SIZE = 20U;
-/* v3 保存 HOLD；讀取時仍相容 v1/v2 的 16 bytes。 */
-/* v4 24 bytes；向下相容 v1/v2 16 bytes、v3 20 bytes。 */
+/* NVS 格式 v4 為 24 bytes；仍可讀取 v1/v2 的 16 bytes 與 v3 的 20 bytes。 */
 constexpr size_t STORAGE_SIZE = 24U;
 constexpr size_t LEGACY_STORAGE_SIZE = 16U;
 constexpr size_t V3_STORAGE_SIZE = 20U;

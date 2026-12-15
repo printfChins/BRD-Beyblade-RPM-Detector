@@ -489,8 +489,8 @@ bool brd_bbp_prepare_restart(void) {
     return !g_session.dirty();
 }
 bool brd_bbp_ota_ready(void) {
-    /* 包含 600ms 發布延遲與 NVS 寫入重試期間。 */
-    /* 唯讀備援不會永久阻擋 OTA；RAM 歷史會在重啟後消失。 */
+    /* 等待發布紀錄或 NVS 寫入重試時不可開始 OTA。
+       唯讀備援不會永久阻擋 OTA；RAM 歷史會在重啟後消失。 */
     return g_storage_loaded && !g_session.pending() &&
            (g_storage_read_only || !g_session.dirty());
 }
