@@ -20,6 +20,15 @@
 #include "brd_settings.h"
 #include "brd_time.h"
 
+void brd_ota_confirm_running_image(void) {
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    if (running != nullptr && esp_ota_get_state_partition(running, &state) == ESP_OK &&
+        state == ESP_OTA_IMG_PENDING_VERIFY) {
+        (void)esp_ota_mark_app_valid_cancel_rollback();
+    }
+}
+
 static bool g_verifying = false;
 static uint32_t current_connection_generation();
 static bool generation_connected(uint32_t generation);

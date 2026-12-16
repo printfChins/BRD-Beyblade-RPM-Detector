@@ -57,6 +57,8 @@ static void setup(void) {
         brd_bbp_stop();
     }
     update_cpu_speed();
+    /* 初始化都完成才確認韌體可用；初始化中當機時，舊 bootloader 仍會退回上一版。 */
+    brd_ota_confirm_running_image();
 }
 static void loop(void) {
     brd_battery_update();

@@ -35,7 +35,26 @@ const brd_settings::Manager &brd_settings_model() {
 static void put32(std::vector<uint8_t> &p, size_t off, uint32_t value) {
     for (unsigned i = 0; i < 4; i++) { p[off + i] = static_cast<uint8_t>(value >> (8U * i)); }
 }
+// 舊 bootloader 開機時把新韌體設為待確認；只有這種狀態需要確認，其餘狀態不寫 otadata。
+void confirms_first_boot_after_arduino_ota() {
+    for (auto state : {ESP_OTA_IMG_UNDEFINED, ESP_OTA_IMG_VALID, ESP_OTA_IMG_NEW}) {
+        test_running_state = state;
+        brd_ota_confirm_running_image();
+        assert(test_marked_valid == 0U && test_running_state == state);
+    }
+    test_running_state = ESP_OTA_IMG_PENDING_VERIFY;
+    test_running_state_found = false;
+    brd_ota_confirm_running_image();
+    assert(test_marked_valid == 0U);
+    test_running_state_found = true;
+    brd_ota_confirm_running_image();
+    assert(test_marked_valid == 1U && test_running_state == ESP_OTA_IMG_VALID);
+    brd_ota_confirm_running_image();
+    assert(test_marked_valid == 1U);
+}
+
 int main() {
+    confirms_first_boot_after_arduino_ota();
     auto &server = brd_ble::server();
     assert(server.initialize(BBP_DEVICE_NAME_DEFAULT, OTA_PREFERRED_MTU));
     assert(brd_ota_create(&server));
