@@ -28,7 +28,9 @@ enum Parameter : uint8_t {
     PARAM_HOLD_MS = 6U,
     /* 充電電流 mA 與左手 180° 旋轉 (0=原向, 1=反轉)。 */
     PARAM_CHARGE_CURRENT_MA = 7U,
-    PARAM_OLED_ROTATION = 8U
+    PARAM_OLED_ROTATION = 8U,
+    /* 0=藍牙啟用、1=藍牙停用；停用後只能透過 USB 設定恢復。 */
+    PARAM_BLUETOOTH_DISABLED = 9U
 };
 enum Command : uint8_t {
     CMD_GET = 1U, CMD_SET = 2U, CMD_SAVE = 3U,
@@ -51,6 +53,7 @@ struct Values {
     /* 初始化未提供時採原廠預設值。 */
     uint16_t charge_current_ma = 100U;
     uint8_t oled_rotation = 0U;
+    uint8_t bluetooth_disabled = 0U;
 };
 bool equal(const Values &first, const Values &second);
 bool valid(const Values &value, uint32_t rpm_limit);

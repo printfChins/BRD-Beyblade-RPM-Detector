@@ -9,6 +9,7 @@
 #include "brd_ble_identity.h"
 #include <map>
 #include <string>
+#include <vector>
 uint64_t test_clock_us=1000000U;
 void (*test_interrupts[32])(void *)={};
 bool test_notify_ok=true;
@@ -22,6 +23,8 @@ void brd_measurement_resume_after_settings(bool) {}
 static bool allowed=true;
 static brd_settings::Manager model({0U,1U,30U,2000U,BATTERY_CAPACITY_200_MAH, OLED_MAX_HOLD_MS},60000U);
 static bool completed=false;
+static bool usb_owns=false;
+bool brd_settings_usb_owns_draft() { return usb_owns; }
 bool brd_measurement_capture_active() { return false; }
 bool brd_measurement_modifications_allowed() { return allowed; }
 const brd_settings::Manager &brd_settings_model() { return model; }
@@ -224,5 +227,40 @@ int main() {
     assert(model.pending()); model.complete_save(true); completed = true; step();
     assert(test_ble::value(tx)[4] == brd_settings::SAVED);
     assert_capacity_read(0xE8U, 0x03U, 0xE8U, 0x03U);
-    puts("PASS: settings GATT, fw/read, capacity SET/SAVE/READ, HOLD, name save and link generations.");
+
+    /* 停用藍牙以 c757000c 讀回生效／草稿值。 */
+    auto *bluetooth_disabled=test_ble::characteristic(SETTINGS_BLUETOOTH_DISABLED_UUID);
+    assert(bluetooth_disabled);
+    write(brd_settings::CMD_SET, 22U, brd_settings::PARAM_BLUETOOTH_DISABLED, 1U); step();
+    assert(test_ble::value(tx)[4] == brd_settings::OK);
+    test_ble::read(bluetooth_disabled, peer);
+    assert(test_ble::value(bluetooth_disabled) == std::vector<uint8_t>({0U, 0U, 1U, 0U}));
+    write(brd_settings::CMD_DISCARD, 23U); step();
+    assert(model.staged().bluetooth_disabled == 0U);
+
+    /* USB 持有草稿：BLE 只能讀取，斷線不放棄 USB 草稿，也不取走 USB 的保存結果。 */
+    usb_owns = true;
+    assert(model.active().mode == 1U && model.stage(brd_settings::PARAM_MODE, 0U) == brd_settings::OK);
+    write(brd_settings::CMD_SET, 24U, brd_settings::PARAM_MODE, 2U); step();
+    assert(test_ble::value(tx)[3] == 24U && test_ble::value(tx)[4] == brd_settings::BUSY);
+    assert(model.staged().mode == 0U);
+    write(brd_settings::CMD_SAVE, 25U); step();
+    assert(test_ble::value(tx)[4] == brd_settings::BUSY && !model.pending());
+    write(brd_settings::CMD_GET, 26U); step();
+    assert(test_ble::value(tx)[3] == 26U && test_ble::value(tx)[4] == brd_settings::OK);
+    brd_settings_ble_disconnected(7U); step();
+    brd_settings_ble_connected(7U); step();
+    assert(model.staged().mode == 0U);
+    assert(model.request_save(27U) == brd_settings::PENDING);
+    model.complete_save(true); completed = true; step(); step();
+    assert(completed && model.active().mode == 0U);
+    usb_owns = false; step();
+    assert(!completed);
+
+    /* BLE 停止後，無人接收的保存結果直接丟棄，USB 才能繼續修改。 */
+    brd_settings_ble_stop();
+    completed = true; step();
+    assert(!completed);
+    puts("PASS: settings GATT, fw/read, capacity SET/SAVE/READ, HOLD, name save, link generations, "
+         "Bluetooth disable read and USB draft ownership.");
 }

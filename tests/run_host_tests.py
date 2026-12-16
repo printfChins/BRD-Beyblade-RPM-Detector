@@ -45,6 +45,7 @@ CASES = [
     ('test_falling_raw', 'brd_measurement ' + SESSION, '', runs(())),
     ('test_runtime', 'brd_measurement brd_settings brd_settings_model ' + SESSION, '', runs(())),
     ('test_ble', 'brd_settings_ble brd_settings_model brd_ble_identity', BLE_FAKE, runs(())),
+    ('test_settings_usb', 'brd_settings_usb brd_settings_usb_protocol brd_settings brd_settings_model', '', runs(())),
     ('test_ble_services', BBP + ' brd_settings_ble brd_settings_model brd_ota brd_ota_protocol', BLE_FAKE, runs(())),
     ('test_auto_baseline', 'brd_measurement', '', runs(())),
     ('render_boot', '', '', runs(('boot.pgm',), *[(frame + '.pgm', frame) for frame in BOOT_FRAMES])),

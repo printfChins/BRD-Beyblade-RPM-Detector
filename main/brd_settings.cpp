@@ -19,7 +19,9 @@ static const brd_settings::Values g_defaults = {
     /* 出廠電池容量及 HOLD 由 brd_config.h 定義。 */
     BATTERY_NOMINAL_CAPACITY_MAH, OLED_MAX_HOLD_MS,
     /* 出廠電流 100 mA、正常顯示方向。 */
-    BATTERY_CHARGE_CURRENT_MA, 0U
+    BATTERY_CHARGE_CURRENT_MA, 0U,
+    /* 出廠啟用藍牙。 */
+    0U
 };
 static brd_settings::Manager g_model(g_defaults, RPM_VALID_MAX);
 static bool g_write_attempted = false;
@@ -28,12 +30,12 @@ static bool g_completion_pending = false;
 /* 斷線時 pending snapshot 保留，完成後再丟棄舊連線草稿。 */
 static bool g_discard_after_save = false;
 static uint8_t g_completion[brd_settings::RESPONSE_SIZE] = {};
-static bool g_charge_grace_active = false;
-static uint32_t g_charge_grace_start_ms = 0U;
+static bool g_close_grace_active = false;
+static uint32_t g_close_grace_start_ms = 0U;
 
 void brd_settings_begin(void) {
     g_model.restore(g_defaults, false);
-    g_write_attempted = g_completion_pending = g_charge_grace_active = false;
+    g_write_attempted = g_completion_pending = g_close_grace_active = false;
     g_discard_after_save = false;
     BrdNvs nvs;
     if (!nvs.begin(SETTINGS_NVS_NAMESPACE, false)) { return; }
@@ -95,10 +97,10 @@ void brd_settings_update(void) {
     brd_settings::make_response(g_model, brd_settings::CMD_SAVE, g_model.save_sequence(),
                                0U, g_model.last_save_status(), g_completion);
     g_completion_pending = true;
-    if (success && g_model.active().charging_ble_off != 0U && brd_io_is_charging()) {
-        /* 已在充電時啟用關閉功能，先留 200ms 傳送保存結果，再關閉 BLE。 */
-        g_charge_grace_active = true;
-        g_charge_grace_start_ms = brd_millis();
+    if (success && brd_settings_bluetooth_disabled(brd_io_is_charging())) {
+        /* 新設定要求關閉 BLE：先保留一小段時間送出保存結果，再關閉。 */
+        g_close_grace_active = true;
+        g_close_grace_start_ms = brd_millis();
     }
 }
 bool brd_settings_take_completion(uint8_t out[brd_settings::RESPONSE_SIZE]) {
@@ -107,16 +109,21 @@ bool brd_settings_take_completion(uint8_t out[brd_settings::RESPONSE_SIZE]) {
     g_completion_pending = false;
     return true;
 }
+bool brd_settings_completion_pending(void) { return g_completion_pending; }
+bool brd_settings_bluetooth_disabled(bool charging) {
+    const brd_settings::Values &active = g_model.active();
+    return active.bluetooth_disabled != 0U || (charging && active.charging_ble_off != 0U);
+}
 bool brd_settings_bluetooth_allowed(bool charging) {
-    if (!charging || g_model.active().charging_ble_off == 0U) {
-        g_charge_grace_active = false;
+    if (!brd_settings_bluetooth_disabled(charging)) {
+        g_close_grace_active = false;
         return true;
     }
-    if (g_charge_grace_active &&
-        static_cast<uint32_t>(brd_millis() - g_charge_grace_start_ms) < SETTINGS_CHARGE_CLOSE_GRACE_MS) {
+    if (g_close_grace_active &&
+        static_cast<uint32_t>(brd_millis() - g_close_grace_start_ms) < SETTINGS_BLE_CLOSE_GRACE_MS) {
         return true;
     }
-    g_charge_grace_active = false;
+    g_close_grace_active = false;
     return false;
 }
 

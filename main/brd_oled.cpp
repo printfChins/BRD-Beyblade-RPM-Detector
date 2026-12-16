@@ -2,7 +2,7 @@
     128x32 SSD1306：LOAD 狀態、RPM / MAX、開機版本、右上角電池與左側充電閃電圖示。
     OTA 進度為左側扇形圓盤（0% 空心外框、1~99% 由 12 點方向順時針填滿、100% 實心）
     與中央 10x14 空心百分比字型。
-    充電導致 BLE 停用時，右下角分兩行顯示 BLE / OFF 小字；狀態改變立即安排下一幅畫面。
+    設定停用藍牙或充電關閉 BLE 時，右下角分兩行顯示 BLE / OFF 小字；狀態改變立即安排下一幅畫面。
     I2C 不開內部上拉；初始化或傳送失敗每隔一秒重試。
     一般畫面分段寫入，每次 loop 最多一個 I2C 傳送。
     低電優先顯示圓角電池、左側短條與中央閃電圖示。
@@ -48,7 +48,7 @@ static bool g_frame_charging = false;
 /* 連線狀態變化立即安排畫面更新。 */
 static bool g_frame_ble_connected = false;
 /* 保存本幅畫面的充電停用狀態，與單純未連線分開判斷。 */
-static bool g_frame_ble_disabled_for_charging = false;
+static bool g_frame_ble_disabled = false;
 static bool g_frame_is_low_battery = false;
 static brd_ota_display_t g_frame_ota = {};
 /* IR TEST 右上角顯示無 BAT 前綴的 x.xxV 電壓。 */
@@ -609,8 +609,8 @@ static void oled_draw_bluetooth_disabled_text(void) {
 }
 
 /* BLE 確實停止後才提示；設定保存的 200 ms 回覆期間不提前顯示停用。 */
-static bool oled_bluetooth_disabled_for_charging(bool charging) {
-    return charging && brd_settings_get().charging_ble_off != 0U && !brd_bbp_is_started();
+static bool oled_bluetooth_disabled(bool charging) {
+    return brd_settings_bluetooth_disabled(charging) && !brd_bbp_is_started();
 }
 
 /* 六邊形及梯形輪廓：Bresenham 逐點畫線，適用 128x32 OLED。 */
@@ -763,7 +763,7 @@ static void oled_begin_ir_test_frame(uint8_t battery_percent, uint16_t voltage_m
     g_frame_battery_percent = battery_percent;
     g_frame_charging = charging;
     g_frame_ble_connected = brd_bbp_is_connected();
-    g_frame_ble_disabled_for_charging = oled_bluetooth_disabled_for_charging(charging);
+    g_frame_ble_disabled = oled_bluetooth_disabled(charging);
     g_frame_is_low_battery = false;
     g_frame_is_adc_fault = false;
     g_frame_display_page = BRD_DISPLAY_PAGE_IR_TEST;
@@ -790,7 +790,7 @@ static void oled_begin_ir_test_frame(uint8_t battery_percent, uint16_t voltage_m
     oled_draw_ir_polygon(69U, 8U, trapezoid, 6U, ir1_triggered, IR_MIRROR_Y);
 
     /* IR TEST 頁面沒有電池圖示；BLE 狀態仍在右下角。 */
-    if (g_frame_ble_disabled_for_charging) {
+    if (g_frame_ble_disabled) {
         oled_draw_bluetooth_disabled_text();
     } else if (g_frame_ble_connected) {
         oled_draw_bluetooth_icon();
@@ -813,7 +813,7 @@ static void oled_begin_frame(const brd_display_t &display, uint8_t battery_perce
     g_frame_voltage_mv = brd_battery_get_voltage_mv();
     g_frame_charging = charging;
     g_frame_ble_connected = brd_bbp_is_connected();
-    g_frame_ble_disabled_for_charging = oled_bluetooth_disabled_for_charging(charging);
+    g_frame_ble_disabled = oled_bluetooth_disabled(charging);
     g_frame_is_low_battery = false;
     g_frame_is_adc_fault = false;
     g_warning_frame_drawn = false;
@@ -840,8 +840,8 @@ static void oled_begin_frame(const brd_display_t &display, uint8_t battery_perce
                  display.show_max ? "MAX" : "SP", (unsigned int)display.value);
         oled_draw_text(0U, 16U, value_line, 2U);
     }
-    /* 充電停用分兩行顯示 BLE / OFF 小字；一般連線顯示藍牙符號。 */
-    if (g_frame_ble_disabled_for_charging) {
+    /* 藍牙停用時分兩行顯示 BLE / OFF 小字；一般連線顯示藍牙符號。 */
+    if (g_frame_ble_disabled) {
         oled_draw_bluetooth_disabled_text();
     } else if (g_frame_ble_connected) {
         oled_draw_bluetooth_icon();
@@ -1026,7 +1026,7 @@ void brd_oled_update(void) {
             ota.phase != g_frame_ota.phase || ota.percent != g_frame_ota.percent ||
             battery_percent != g_frame_battery_percent || charging != g_frame_charging ||
             brd_bbp_is_connected() != g_frame_ble_connected ||
-            oled_bluetooth_disabled_for_charging(charging) != g_frame_ble_disabled_for_charging;
+            oled_bluetooth_disabled(charging) != g_frame_ble_disabled;
         if (requested_page == BRD_DISPLAY_PAGE_IR_TEST && !ota.active) {
             /* IR TEST 不追蹤量測 generation，避免高速 RPM 造成不必要重畫。 */
             changed_state = changed_state || voltage_mv != g_frame_voltage_mv ||

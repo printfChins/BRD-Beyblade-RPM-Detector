@@ -11,6 +11,7 @@
 #include "brd_measurement.h"
 #include "brd_settings.h"
 #include "brd_settings_ble.h"
+#include "brd_settings_usb.h"
 #include "brd_time.h"
 /* BLE 名稱設定使用獨立 NVS；callback 只操作 RAM。 */
 #include "brd_ble_identity.h"
@@ -50,6 +51,7 @@ static uint8_t g_hold_snapshot[4] = {};
 /* 獨立讀取特徵：電流與方向，使用 active/staged 快照。 */
 static uint8_t g_charge_current_snapshot[4] = {};
 static uint8_t g_oled_rotation_snapshot[4] = {};
+static uint8_t g_bluetooth_disabled_snapshot[4] = {};
 static void update_read_snapshots(void) {
     const brd_settings::Manager &model = brd_settings_model();
     const uint16_t ca = model.active().battery_capacity_mah;
@@ -60,6 +62,8 @@ static void update_read_snapshots(void) {
     const uint16_t is = model.staged().charge_current_ma;
     const uint16_t ra = model.active().oled_rotation;
     const uint16_t rs = model.staged().oled_rotation;
+    const uint16_t da = model.active().bluetooth_disabled;
+    const uint16_t ds = model.staged().bluetooth_disabled;
     const uint8_t capacity[4] = {static_cast<uint8_t>(ca), static_cast<uint8_t>(ca >> 8U),
                                  static_cast<uint8_t>(cs), static_cast<uint8_t>(cs >> 8U)};
     const uint8_t hold[4] = {static_cast<uint8_t>(ha), static_cast<uint8_t>(ha >> 8U),
@@ -68,12 +72,20 @@ static void update_read_snapshots(void) {
                                 static_cast<uint8_t>(is), static_cast<uint8_t>(is >> 8U)};
     const uint8_t rotation[4] = {static_cast<uint8_t>(ra), static_cast<uint8_t>(ra >> 8U),
                                  static_cast<uint8_t>(rs), static_cast<uint8_t>(rs >> 8U)};
+    const uint8_t disabled[4] = {static_cast<uint8_t>(da), static_cast<uint8_t>(da >> 8U),
+                                 static_cast<uint8_t>(ds), static_cast<uint8_t>(ds >> 8U)};
     portENTER_CRITICAL(&g_mux);
     memcpy(g_capacity_snapshot, capacity, sizeof(capacity));
     memcpy(g_hold_snapshot, hold, sizeof(hold));
     memcpy(g_charge_current_snapshot, current, sizeof(current));
     memcpy(g_oled_rotation_snapshot, rotation, sizeof(rotation));
+    memcpy(g_bluetooth_disabled_snapshot, disabled, sizeof(disabled));
     portEXIT_CRITICAL(&g_mux);
+}
+
+/* USB 持有草稿或等待保存結果時，BLE 連線變動不得放棄 USB 的草稿。 */
+static void discard_ble_draft(void) {
+    if (!brd_settings_usb_owns_draft()) { brd_settings_discard_draft(); }
 }
 
 static settings_link_t link_snapshot(void) {
@@ -190,6 +202,15 @@ class OledRotationCallbacks : public brd_ble::CharacteristicCallbacks {
         characteristic->setValue(packet, sizeof(packet));
     }
 };
+class BluetoothDisabledCallbacks : public brd_ble::CharacteristicCallbacks {
+    void onRead(brd_ble::Characteristic *characteristic, const brd_ble::Connection &) override {
+        uint8_t packet[4];
+        portENTER_CRITICAL(&g_mux);
+        memcpy(packet, g_bluetooth_disabled_snapshot, sizeof(packet));
+        portEXIT_CRITICAL(&g_mux);
+        characteristic->setValue(packet, sizeof(packet));
+    }
+};
 /* WRITE 名稱提交 RAM 待寫入；READ 只回已保存生效名稱。 */
 class DeviceNameCallbacks : public brd_ble::CharacteristicCallbacks {
     void onWrite(brd_ble::Characteristic *, const brd_ble::Connection &info, const uint8_t *value, size_t length) override {
@@ -215,6 +236,7 @@ static CapacityCallbacks g_capacity_callbacks;
 static HoldDurationCallbacks g_hold_callbacks;
 static ChargeCurrentCallbacks g_charge_current_callbacks;
 static OledRotationCallbacks g_oled_rotation_callbacks;
+static BluetoothDisabledCallbacks g_bluetooth_disabled_callbacks;
 static DeviceNameCallbacks g_name_callbacks;
 static DeviceNameStatusCallbacks g_name_status_callbacks;
 
@@ -252,7 +274,7 @@ bool brd_settings_ble_create(brd_ble::Server *server) {
         BBP_DEVICE_NAME_MAX_LENGTH);
     brd_ble::Characteristic *name_status = service->createCharacteristic(
         SETTINGS_DEVICE_NAME_STATUS_UUID, brd_ble::Read, 1U);
-    /* 容量、HOLD、充電電流與螢幕方向只能讀取，修改一律透過 8-byte C1 請求。 */
+    /* 容量、HOLD、充電電流、螢幕方向與停用藍牙只能讀取，修改一律透過 8-byte C1 請求。 */
     brd_ble::Characteristic *capacity = service->createCharacteristic(
         SETTINGS_BATTERY_CAPACITY_UUID, brd_ble::Read, 4U);
     brd_ble::Characteristic *hold = service->createCharacteristic(
@@ -261,10 +283,12 @@ bool brd_settings_ble_create(brd_ble::Server *server) {
         SETTINGS_CHARGE_CURRENT_UUID, brd_ble::Read, 4U);
     brd_ble::Characteristic *oled_rotation = service->createCharacteristic(
         SETTINGS_OLED_ROTATION_UUID, brd_ble::Read, 4U);
+    brd_ble::Characteristic *bluetooth_disabled = service->createCharacteristic(
+        SETTINGS_BLUETOOTH_DISABLED_UUID, brd_ble::Read, 4U);
     if (request == nullptr || g_response == nullptr || g_display_page_characteristic == nullptr ||
         firmware == nullptr || name == nullptr || name_status == nullptr ||
         capacity == nullptr || hold == nullptr || charge_current == nullptr ||
-        oled_rotation == nullptr) { return false; }
+        oled_rotation == nullptr || bluetooth_disabled == nullptr) { return false; }
     firmware->setCallbacks(&g_fw_version_callbacks);
     name->setCallbacks(&g_name_callbacks);
     name_status->setCallbacks(&g_name_status_callbacks);
@@ -272,6 +296,7 @@ bool brd_settings_ble_create(brd_ble::Server *server) {
     hold->setCallbacks(&g_hold_callbacks);
     charge_current->setCallbacks(&g_charge_current_callbacks);
     oled_rotation->setCallbacks(&g_oled_rotation_callbacks);
+    bluetooth_disabled->setCallbacks(&g_bluetooth_disabled_callbacks);
     request->setCallbacks(&g_request_callbacks);
     g_display_page_characteristic->setCallbacks(&g_display_page_callbacks);
     g_display_page = BRD_DISPLAY_PAGE_MAIN;
@@ -321,7 +346,7 @@ void brd_settings_ble_stop(void) {
     g_response = nullptr;
     g_display_page_characteristic = nullptr;
     g_notify_pending = false;
-    brd_settings_discard_draft();
+    discard_ble_draft();
 }
 static void publish(const settings_link_t &link) {
     g_response->setValue(g_packet, sizeof(g_packet));
@@ -332,7 +357,13 @@ static void publish(const settings_link_t &link) {
 void brd_settings_ble_update(void) {
     /* RPM 採樣期間停用設定回覆 Notify；封包保持佇列到採樣結束。 */
     if (brd_measurement_capture_active()) { return; }
-    if (g_response == nullptr) { return; }
+    const bool usb_owns_draft = brd_settings_usb_owns_draft();
+    if (g_response == nullptr) {
+        /* BLE 已停止：沒有對象可送的保存結果直接丟棄，避免 USB 一直等待。 */
+        uint8_t ignored[brd_settings::RESPONSE_SIZE];
+        if (!usb_owns_draft) { (void)brd_settings_take_completion(ignored); }
+        return;
+    }
     /* 每次主 loop 更新生效/草稿快照，不在 callback 觸碰模型。 */
     update_read_snapshots();
     settings_link_t link = link_snapshot();
@@ -341,7 +372,7 @@ void brd_settings_ble_update(void) {
     g_discard_pending = false;
     portEXIT_CRITICAL(&g_mux);
     if (discard) {
-        brd_settings_discard_draft();
+        discard_ble_draft();
         brd_settings::make_response(brd_settings_model(), brd_settings::CMD_GET, 0U, 0U,
                                    brd_settings::OK, g_packet);
         publish(link);
@@ -350,7 +381,8 @@ void brd_settings_ble_update(void) {
         g_notify_pending = false;
     }
     if (!g_notify_pending) {
-        if (brd_settings_take_completion(g_packet)) {
+        /* USB 送出的 SAVE 由 USB 取走結果。 */
+        if (!usb_owns_draft && brd_settings_take_completion(g_packet)) {
             /* 保存可跨斷線完成；新連線讀狀態，不收到舊連線的 transaction 回覆。 */
             if (link.generation != g_save_generation) {
                 brd_settings::make_response(brd_settings_model(), brd_settings::CMD_GET, 0U,
@@ -381,8 +413,13 @@ void brd_settings_ble_update(void) {
                 link = g_link;
                 if (g_discard_pending) {
                     /* 本輪中途重連時，先處理新世代草稿隔離，再接受其命令。 */
-                    brd_settings_discard_draft();
+                    discard_ble_draft();
                     g_discard_pending = false;
+                }
+                if (!rejected && usb_owns_draft && request.data[2] != brd_settings::CMD_GET) {
+                    /* USB 正在修改設定，BLE 只能讀取。 */
+                    rejected = true;
+                    rejection_status = brd_settings::BUSY;
                 }
                 if (rejected) {
                     brd_settings::make_response(brd_settings_model(), request.data[2], request.data[3],

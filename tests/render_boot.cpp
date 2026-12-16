@@ -22,6 +22,7 @@ bool brd_io_read_ir2() { return false; }
 bool brd_bbp_is_started() { return false; }
 bool brd_bbp_is_connected() { return false; }
 bool brd_io_is_charging() { return false; }
+bool brd_settings_bluetooth_disabled(bool) { return false; }
 const brd_settings::Values &brd_settings_get() {
     static const brd_settings::Values value={0U,1U,30U,2000U,BATTERY_CAPACITY_200_MAH, OLED_MAX_HOLD_MS}; return value;
 }

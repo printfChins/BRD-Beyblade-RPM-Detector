@@ -117,6 +117,8 @@ static_assert(BBP_COMPAT_AUTONOTIFY == 0 || BBP_COMPAT_AUTONOTIFY == 1,
 /* 額外 READ 特徵；各包含 active/staged 16-bit 小端值。 */
 #define SETTINGS_CHARGE_CURRENT_UUID     "c757000a-9040-4c7b-87b1-086ef858ace7"
 #define SETTINGS_OLED_ROTATION_UUID      "c757000b-9040-4c7b-87b1-086ef858ace7"
+/* 停用藍牙；經由藍牙讀取時生效值一定是 0，USB 設定才看得到 1。 */
+#define SETTINGS_BLUETOOTH_DISABLED_UUID "c757000c-9040-4c7b-87b1-086ef858ace7"
 #define BRD_DISPLAY_PAGE_MAIN            0U
 #define BRD_DISPLAY_PAGE_IR_TEST         1U
 /* IR TEST 觸發 HIGH 為實心。 */
@@ -125,9 +127,16 @@ static_assert(BBP_COMPAT_AUTONOTIFY == 0 || BBP_COMPAT_AUTONOTIFY == 1,
 #define SETTINGS_NVS_NAMESPACE            "brd_cfg"
 #define SETTINGS_NVS_KEY                  "settings_v1"
 #define SETTINGS_WRITE_INTERVAL_MS        1000UL
-#define SETTINGS_CHARGE_CLOSE_GRACE_MS    200UL
+/* 儲存後需要關閉 BLE 時，先保留這段時間送出儲存結果。 */
+#define SETTINGS_BLE_CLOSE_GRACE_MS       200UL
 /* 預設停用充電關閉 BLE：0=充電時保留 BLE；1=充電時關閉 BLE。 */
 #define BLE_OFF_WHILE_CHARGING            0U
+/* USB 設定：草稿超過此時間沒有新命令就放棄，避免網頁關閉後佔住設定。 */
+#define SETTINGS_USB_DRAFT_TIMEOUT_MS     6000UL
+/* USB 回覆送不出去（主機未讀取）時，超過此時間丟棄，繼續接收新命令。 */
+#define SETTINGS_USB_REPLY_TIMEOUT_MS     2000UL
+/* 每輪主 loop 最多讀取的 USB 位元組數；瀏覽器一次只送一筆 23 bytes 的請求。 */
+#define SETTINGS_USB_READ_LIMIT           256U
 #define BBP_NVS_NAMESPACE                 "brd_bbp"
 #define BBP_NVS_KEY                       "history_v1"
 static_assert(BBP_COMMAND_QUEUE_SIZE > 0U && BBP_COMMAND_QUEUE_SIZE <= 256U,

@@ -23,7 +23,7 @@ struct Transport {
 namespace {
 /* Same limits as main/brd_ble_transport.cpp. */
 constexpr size_t ServiceCount = 3U;
-constexpr size_t MaxServiceCharacteristics = 10U;
+constexpr size_t MaxServiceCharacteristics = 12U;
 constexpr size_t MaxWriteLength = 246U;
 struct State {
     std::deque<brd_ble::Characteristic> characteristics;

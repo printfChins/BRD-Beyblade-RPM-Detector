@@ -26,7 +26,8 @@ bool equal(const Values &first, const Values &second) {
            first.battery_capacity_mah == second.battery_capacity_mah &&
            first.hold_ms == second.hold_ms &&
            first.charge_current_ma == second.charge_current_ma &&
-           first.oled_rotation == second.oled_rotation;
+           first.oled_rotation == second.oled_rotation &&
+           first.bluetooth_disabled == second.bluetooth_disabled;
 }
 bool valid(const Values &value, uint32_t rpm_limit) {
     /* 設定驗證共用容量檔位清單。 */
@@ -36,7 +37,7 @@ bool valid(const Values &value, uint32_t rpm_limit) {
            value.auto_min_rpm >= 1U && value.auto_min_rpm < rpm_limit &&
            brd_battery_capacity_is_supported(value.battery_capacity_mah) &&
            brd_battery_charge_current_is_supported(value.charge_current_ma) &&
-           value.oled_rotation <= 1U &&
+           value.oled_rotation <= 1U && value.bluetooth_disabled <= 1U &&
            value.hold_ms >= HOLD_MIN_MS && value.hold_ms <= HOLD_MAX_MS;
 }
 void encode_storage(const Values &value, uint8_t out[STORAGE_SIZE]) {
@@ -48,10 +49,14 @@ void encode_storage(const Values &value, uint8_t out[STORAGE_SIZE]) {
     put_u16(out + 10U, value.battery_capacity_mah);
     put_u16(out + 12U, value.hold_ms);
     out[14] = 0U; out[15] = 0U;
-    /* 16-17：充電電流；18：螢幕方向；19：保留。 */
+    /*
+        16-17：充電電流；18：螢幕方向；19：停用藍牙。
+        V2.0.1 以前把 byte 19 視為保留且必須為 0，因此停用藍牙的設定在舊版會整份判為無效，
+        改用出廠值並重新開啟藍牙。
+    */
     put_u16(out + 16U, value.charge_current_ma);
     out[18] = value.oled_rotation;
-    out[19] = 0U;
+    out[19] = value.bluetooth_disabled;
     uint32_t crc = crc32(out, 20U);
     for (uint8_t index = 0U; index < 4U; index++) {
         out[20U + index] = static_cast<uint8_t>(crc >> (8U * index));
@@ -68,8 +73,7 @@ bool decode_storage(const uint8_t *data, size_t length, uint32_t rpm_limit, Valu
     const bool v4 = length == STORAGE_SIZE && data[4] == 4U;
     if ((!legacy && !v3 && !v4) ||
         (data[4] == 1U && (data[10] != 0U || data[11] != 0U)) ||
-        ((v3 || v4) && (data[14] != 0U || data[15] != 0U)) ||
-        (v4 && data[19] != 0U)) {
+        ((v3 || v4) && (data[14] != 0U || data[15] != 0U))) {
         return false;
     }
     const size_t crc_offset = legacy ? 12U : (v3 ? 16U : 20U);
@@ -84,7 +88,8 @@ bool decode_storage(const uint8_t *data, size_t length, uint32_t rpm_limit, Valu
                     static_cast<uint16_t>(legacy ? HOLD_DEFAULT_MS :
                         (data[12] | (static_cast<uint16_t>(data[13]) << 8U))),
                     static_cast<uint16_t>(v4 ? (data[16] | (static_cast<uint16_t>(data[17]) << 8U)) : 100U),
-                    static_cast<uint8_t>(v4 ? data[18] : 0U)};
+                    static_cast<uint8_t>(v4 ? data[18] : 0U),
+                    static_cast<uint8_t>(v4 ? data[19] : 0U)};
     if (stored_crc != crc32(data, crc_offset) || !valid(value, rpm_limit)) {
         return false;
     }
@@ -145,6 +150,11 @@ Status Manager::stage(uint8_t parameter, uint32_t value) {
             /* 0/180°，SAVE 後於 OLED 下一個安全畫面切換。 */
             if (value > 1U) { return OUT_OF_RANGE; }
             next.oled_rotation = static_cast<uint8_t>(value);
+            break;
+        case PARAM_BLUETOOTH_DISABLED:
+            /* SAVE 成功後由主 loop 關閉或重新啟動 BLE。 */
+            if (value > 1U) { return OUT_OF_RANGE; }
+            next.bluetooth_disabled = static_cast<uint8_t>(value);
             break;
         default: return BAD_PARAMETER;
     }

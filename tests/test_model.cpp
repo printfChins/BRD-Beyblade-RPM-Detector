@@ -150,5 +150,28 @@ int main() {
     request[1] = 2U;
     assert(handle_request(model, request, sizeof(request), true, reply) == BAD_VERSION);
     assert(handle_request(model, request, 2U, true, reply) == BAD_LENGTH);
-    puts("PASS: v1/v2 NVS migration, v4 capacity/current/rotation, CRC and settings protocol.");
+
+    /* 停用藍牙：參數 9 只接受 0／1，存在 v4 byte 19；出廠值為啟用。 */
+    assert(defaults.bluetooth_disabled == 0U);
+    assert(model.stage(PARAM_BLUETOOTH_DISABLED, 2U) == OUT_OF_RANGE);
+    assert(model.stage(PARAM_BLUETOOTH_DISABLED, 1U) == OK);
+    assert(model.dirty() && model.active().bluetooth_disabled == 0U);
+    assert(model.request_save(40U) == PENDING);
+    model.complete_save(true);
+    assert(model.active().bluetooth_disabled == 1U);
+    encode_storage(model.active(), blob);
+    assert(blob[4] == 4U && blob[19] == 1U);
+    restored = defaults;
+    assert(decode_storage(blob, sizeof(blob), 60000U, restored) && restored.bluetooth_disabled == 1U);
+    /* byte 19 只能是 0 或 1；其他值或 CRC 錯誤整份拒絕。 */
+    Values invalid = model.active(); invalid.bluetooth_disabled = 2U;
+    encode_storage(invalid, blob);
+    assert(!decode_storage(blob, sizeof(blob), 60000U, restored));
+    encode_storage(model.active(), blob);
+    blob[19] = 0U;
+    assert(!decode_storage(blob, sizeof(blob), 60000U, restored));
+    /* 還原出廠值會重新啟用藍牙。 */
+    assert(model.stage_defaults() == OK && model.staged().bluetooth_disabled == 0U);
+    assert(model.discard_staged() == OK && model.staged().bluetooth_disabled == 1U);
+    puts("PASS: v1/v2 NVS migration, v4 capacity/current/rotation/Bluetooth, CRC and settings protocol.");
 }

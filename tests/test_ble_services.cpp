@@ -38,6 +38,7 @@ brd_settings::Status brd_settings_process_request(const uint8_t *data, size_t si
     return brd_settings::handle_request(g_model, data, size, true, out);
 }
 bool brd_settings_take_completion(uint8_t *) { return false; }
+bool brd_settings_usb_owns_draft() { return false; }
 void brd_oled_update() {}
 
 static std::string text(const brd_ble::Characteristic *characteristic) {
@@ -70,6 +71,7 @@ int main() {
     expect(SETTINGS_HOLD_DURATION_UUID, Read);
     expect(SETTINGS_CHARGE_CURRENT_UUID, Read);
     expect(SETTINGS_OLED_ROTATION_UUID, Read);
+    expect(SETTINGS_BLUETOOTH_DISABLED_UUID, Read);
     expect(OTA_CONTROL_UUID, Write);
     expect(OTA_DATA_UUID, Write | WriteWithoutResponse);
     expect(OTA_STATUS_UUID, Read | Notify);

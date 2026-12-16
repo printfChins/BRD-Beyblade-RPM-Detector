@@ -16,6 +16,7 @@
 #include "brd_power.h"
 #include "brd_settings.h"
 #include "brd_settings_ble.h"
+#include "brd_settings_usb.h"
 #include "brd_ota.h"
 #include "brd_ble_identity.h"
 
@@ -39,6 +40,8 @@ static void setup(void) {
     /* 所有硬體與量測啟動前，先載入 Flash 設定。 */
     brd_settings_begin();
     brd_ble_identity_begin(); /* 首次使用預設 BEYBLADE_TOOL01。 */
+    /* USB 設定不受藍牙停用影響，開機就開始接收。 */
+    brd_settings_usb_begin();
     brd_io_begin();
     brd_battery_begin();
     brd_oled_begin();
@@ -65,6 +68,8 @@ static void loop(void) {
         if (brd_battery_restart_required() && brd_bbp_prepare_restart()) {
             esp_restart();
         }
+        /* 低電時 USB 仍可識別與讀取設定，修改由設定模組回覆 BUSY。 */
+        brd_settings_usb_update();
         brd_oled_update();
         brd_delay_ms(BATTERY_LOW_LOOP_DELAY_MS);
         return;
@@ -91,6 +96,7 @@ static void loop(void) {
         }
         brd_bbp_update(storage_allowed);
         brd_settings_ble_update();
+        brd_settings_usb_update();
         if (!ota_busy) {
             brd_settings_update();
             if (!brd_settings_model().pending()) { brd_ble_identity_update(); }

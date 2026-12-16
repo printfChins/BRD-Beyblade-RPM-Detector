@@ -18,7 +18,8 @@ namespace brd_ble {
 namespace {
 constexpr char Tag[] = "brd_ble";
 constexpr size_t ServiceCount = 3;
-constexpr size_t MaxServiceCharacteristics = 10;
+/* 設定服務目前 11 個特徵（c7570002～c757000c）。 */
+constexpr size_t MaxServiceCharacteristics = 12;
 constexpr size_t CharacteristicCount = ServiceCount * MaxServiceCharacteristics;
 constexpr size_t MaxWriteLength = 246;
 portMUX_TYPE value_mux = portMUX_INITIALIZER_UNLOCKED;
